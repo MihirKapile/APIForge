@@ -48,8 +48,8 @@ def generate_project():
     prompt = data.get("prompt", "")
     approve = bool(data.get("approve", False))
 
-    # allow template override from query/body
-    template_name = data.get("template") or request.args.get("template")
+    # note: templates are no longer supported
+    template_name = None
 
     response = api_agent.run(prompt)
     raw = response.content.strip()
@@ -134,10 +134,12 @@ def generate_project():
     if not isinstance(files, dict):
         return jsonify({"error": "Missing or invalid files mapping"}), 400
 
-    # Validate file paths (no absolute paths, no parent traversal)
+    # Validate file paths in agent-provided files (no absolute paths, no parent traversal)
     invalid_paths = [p for p in files.keys() if os.path.isabs(p) or ".." in p.replace("\\", "/")]
     if invalid_paths:
         return jsonify({"error": "Spec contains invalid file paths", "paths": invalid_paths}), 400
+
+    force_override = bool(data.get("force_override", False))
 
     preview = {"project_name": project_name, "files": list(files.keys()), "files_map": files}
 
@@ -147,17 +149,8 @@ def generate_project():
 
     # write files to generated_projects/<project_name>/
     base_dir = os.path.join(os.getcwd(), "generated_projects", project_name)
-    # If a template was requested, copy it first
-    if template_name:
-        template_dir = os.path.join(os.getcwd(), "templates", template_name)
-        if not os.path.isdir(template_dir):
-            return jsonify({"error": "Unknown template", "template": template_name}), 400
-        # remove existing dir if present to ensure fresh copy
-        if os.path.exists(base_dir):
-            shutil.rmtree(base_dir)
-        shutil.copytree(template_dir, base_dir)
-    else:
-        os.makedirs(base_dir, exist_ok=True)
+    # write files to generated_projects/<project_name>/
+    os.makedirs(base_dir, exist_ok=True)
 
     try:
         # Write/override with agent-provided files
@@ -172,17 +165,11 @@ def generate_project():
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
-    # Return the written project info plus the files mapping and formatter outputs for auditing
-    return jsonify({"status": "written", "project": {"files": list(files.keys())}, "files": files, "template_used": template_name})
+    # Return the written project info plus the files mapping for auditing
+    return jsonify({"status": "written", "project": {"files": list(files.keys())}, "files": files})
 
 
-@app.route('/list_templates', methods=['GET'])
-def list_templates():
-    templates_dir = os.path.join(os.getcwd(), 'templates')
-    if not os.path.isdir(templates_dir):
-        return jsonify([])
-    items = [name for name in os.listdir(templates_dir) if os.path.isdir(os.path.join(templates_dir, name))]
-    return jsonify(items)
+# Template endpoints removed
 
 @app.route("/list_apis", methods=["GET"])
 def list_apis():
